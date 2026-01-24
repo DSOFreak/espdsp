@@ -13,11 +13,32 @@ opt-level = 3
 
 [dependencies]
 esp-alloc = "0.9"
-esp-backtrace = { version = "0.18", features = ["esp32c6", "panic-handler", "println"] }
+esp-backtrace = { version = "0.18", features = [
+  "esp32c6",
+  "panic-handler",
+  "println",
+] }
 esp-bootloader-esp-idf = { version = "0.4", features = ["esp32c6"] }
 esp-hal = { version = "1.0.0-beta.0", features = ["esp32c6", "unstable"] }
-esp-println = { version = "0.16", default-features = false, features = ["esp32c6", "critical-section", "colors", "jtag-serial"] }
-esp-radio = { version = "0.17", features = ["esp32c6", "wifi", "smoltcp", "unstable"] }
+esp-println = { version = "0.16", default-features = false, features = [
+  "esp32c6",
+  "critical-section",
+  "colors",
+  "jtag-serial",
+] }
+esp-radio = { version = "0.17", features = [
+  "esp32c6",
+  "wifi",
+  "smoltcp",
+  "unstable",
+] }
 esp-rtos = { version = "0.2", features = ["esp32c6", "esp-radio"] }
+fundsp = { version = "0.23.0", default-features = false }
 httparse = { version = "1.8", default-features = false }
-smoltcp = { version = "0.12", default-features = false, features = ["proto-ipv4", "proto-dhcpv4", "socket-udp", "socket-tcp", "socket-dhcpv4"] }
+smoltcp = { version = "0.12", default-features = false, features = [
+  "proto-ipv4",
+  "proto-dhcpv4",
+  "socket-udp",
+  "socket-tcp",
+  "socket-dhcpv4",
+] }
