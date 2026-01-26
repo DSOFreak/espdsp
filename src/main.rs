@@ -1,13 +1,17 @@
 #![no_std]
 #![no_main]
 extern crate alloc;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use esp_backtrace as _;
 
 use esp_println::println;
-use fundsp::prelude::*;
 esp_bootloader_esp_idf::esp_app_desc!();
-use esp_hal::gpio::{AnyPin, Input, InputConfig, Level, Output, OutputConfig, Pin, Pull};
+use esp_hal::gpio::{AnyPin, Level, Output, OutputConfig, Pin};
+
+mod keyboard;
+use keyboard::KeyboardSynth;
 
 const FS: u32 = 44_100;
 const BUFFER_SIZE: usize = 1024;
@@ -25,7 +29,7 @@ fn main() -> ! {
     timg0.wdt.disable();
     let mut timg1 = esp_hal::timer::timg::TimerGroup::new(peripherals.TIMG1);
     timg1.wdt.disable();
-    // I2S configuration for PCM5102 (GPIO 6: BCLK, GPIO 7: LRCK, GPIO 8: DOUT)
+    // I2S configuration for PCM5102 (GPIO 6: BCLK, GPIO 7: LRCK, GPIO 2: DOUT)
     let i2s = esp_hal::i2s::master::I2s::new(
         peripherals.I2S0,
         peripherals.DMA_CH0,
@@ -44,7 +48,7 @@ fn main() -> ! {
         .build(tx_descriptors);
 
     let mut xsmt = Output::new(peripherals.GPIO5, Level::High, OutputConfig::default());
-    let key_pins: [AnyPin; 5] = [
+    let key_pins: Vec<AnyPin> = vec![
         peripherals.GPIO18.degrade(),
         peripherals.GPIO19.degrade(),
         peripherals.GPIO20.degrade(),
@@ -56,8 +60,7 @@ fn main() -> ! {
 
     xsmt.set_high();
 
-    let mut synth = sine_hz::<f32>(440.0);
-    synth.set_sample_rate(FS as f64);
+    let mut synth = KeyboardSynth::new(key_pins, FS);
 
     // Double buffers for non-blocking audio
     let data = [0i16; BUFFER_SIZE];
@@ -66,16 +69,18 @@ fn main() -> ! {
         if transfer.available().is_ok_and(|x| x > 0 && (x % 4) == 0) {
             transfer
                 .push_with(|buf| {
-                    for i in (0..buf.len()).step_by(4) {
-                        let val = synth.get_mono();
+                    let mut bytes_pushed = 0;
+                    for chunk in buf.chunks_exact_mut(4) {
+                        let val = synth.get_sample();
                         let sample = (val * 15000.0) as i16;
-                        let sample = sample.to_le_bytes();
-                        buf[i] = sample[0];
-                        buf[i + 1] = sample[1];
-                        buf[i + 2] = sample[0];
-                        buf[i + 3] = sample[1];
+                        let bytes = sample.to_le_bytes();
+                        chunk[0] = bytes[0];
+                        chunk[1] = bytes[1];
+                        chunk[2] = bytes[0];
+                        chunk[3] = bytes[1];
+                        bytes_pushed += 4;
                     }
-                    buf.len()
+                    bytes_pushed
                 })
                 .unwrap();
         }

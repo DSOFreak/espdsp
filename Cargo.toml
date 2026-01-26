@@ -1,3 +1,4 @@
+cargo-features = ["profile-rustflags"]
 [package]
 name = "esp32c6_example"
 version = "0.3.0"
@@ -9,6 +10,7 @@ license = "MIT"
 debug = true
 
 [profile.dev]
+rustflags = ["-Z", "stack-protector=all"]
 opt-level = 3
 
 [dependencies]
@@ -42,3 +44,7 @@ smoltcp = { version = "0.12", default-features = false, features = [
   "socket-tcp",
   "socket-dhcpv4",
 ] }
+
+
+[patch.crates-io]
+fundsp = { path = "./fundsp" }
