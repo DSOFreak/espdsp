@@ -1,5 +1,4 @@
 use alloc::boxed::Box;
-use alloc::vec;
 use alloc::vec::Vec;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Pull};
 use fundsp::prelude::*;
@@ -12,11 +11,54 @@ const KEY_PITCHES: [f32; 5] = [
     392.00, // G4
 ];
 
+/// Pre-allocated voice with sine oscillator and envelope
+struct Voice {
+    /// The audio unit for this voice (sine oscillator with envelope)
+    unit: Box<dyn AudioUnit>,
+    /// Current gate state (true = key pressed)
+    gate: bool,
+    /// Envelope level (0.0 to 1.0)
+    envelope: f32,
+}
+
+impl Voice {
+    fn new(frequency: f32, sample_rate: f64) -> Self {
+        let mut unit = Box::new(saw_hz(frequency));
+        unit.set_sample_rate(sample_rate);
+        unit.allocate();
+        Self {
+            unit,
+            gate: false,
+            envelope: 0.0,
+        }
+    }
+
+    /// Get next sample with simple envelope applied
+    fn get_sample(&mut self) -> f32 {
+        // Simple envelope: fast attack, medium release
+        const ATTACK_RATE: f32 = 0.01;
+        const RELEASE_RATE: f32 = 0.0005;
+
+        if self.gate {
+            self.envelope = (self.envelope + ATTACK_RATE).min(1.0);
+        } else {
+            self.envelope = (self.envelope - RELEASE_RATE).max(0.0);
+        }
+
+        if self.envelope > 0.0 {
+            let sample = self.unit.get_mono();
+            (sample as f32) * self.envelope * 0.3
+        } else {
+            // Skip processing when silent
+            0.0
+        }
+    }
+}
+
 pub struct KeyboardSynth<'a> {
     inputs: Vec<Input<'a>>,
-    event_ids: Vec<Option<EventId>>,
-    sequencer: Sequencer,
-    output_backend: BlockRateAdapter,
+    /// Pre-allocated voices - one per key
+    voices: Vec<Voice>,
 }
 
 impl<'a> KeyboardSynth<'a> {
@@ -28,48 +70,27 @@ impl<'a> KeyboardSynth<'a> {
             inputs.push(input);
         }
 
-        let mut sequencer = Sequencer::new(0, 1, ReplayMode::None);
-        let sequencer_backend = sequencer.backend();
-        let mut output = Net::wrap(Box::new(sequencer_backend));
-        output.set_sample_rate(sample_rate as f64);
-        let output_backend = BlockRateAdapter::new(Box::new(output.backend()));
-        let event_ids = vec![None; inputs.len()];
-
-        Self {
-            inputs,
-            event_ids,
-            sequencer,
-            output_backend,
+        // Pre-allocate all voices at startup
+        let mut voices = Vec::with_capacity(KEY_PITCHES.len());
+        for &pitch in KEY_PITCHES.iter() {
+            voices.push(Voice::new(pitch, sample_rate as f64));
         }
+
+        Self { inputs, voices }
     }
 
     pub fn get_sample(&mut self) -> f32 {
-        for (i, (input, id)) in self
-            .inputs
-            .iter()
-            .zip(self.event_ids.iter_mut())
-            .enumerate()
-        {
-            if input.is_high() && id.is_none() {
-                let mut tone = Net::wrap(Box::new(triangle_hz(KEY_PITCHES[i]) * 0.3));
-                tone.ping(false, AttoHash::new(123453123));
-                *id = Some(self.sequencer.push_relative(
-                    0.0,
-                    f64::INFINITY,
-                    Fade::Power,
-                    0.0,
-                    0.0,
-                    Box::new(tone),
-                ));
-            }
-            if input.is_low()
-                && let Some(some_id) = id
-            {
-                self.sequencer.edit_relative(*some_id, 0.0, 0.0);
-                *id = None;
-            }
+        // Update gate states based on key inputs
+        for (input, voice) in self.inputs.iter().zip(self.voices.iter_mut()) {
+            voice.gate = input.is_low();
         }
 
-        self.output_backend.get_mono()
+        // Mix all voices
+        let mut output = 0.0;
+        for voice in self.voices.iter_mut() {
+            output += voice.get_sample();
+        }
+
+        output
     }
 }

@@ -14,7 +14,8 @@ mod keyboard;
 use keyboard::KeyboardSynth;
 
 const FS: u32 = 44_100;
-const BUFFER_SIZE: usize = 1024;
+const TOTAL_DMA_BYTES: usize = 2048; // Total circular buffer size in bytes
+const TOTAL_I16_SAMPLES: usize = TOTAL_DMA_BYTES / 2; // Total circular buffer size in i16 elements
 
 #[esp_hal::main]
 fn main() -> ! {
@@ -39,7 +40,7 @@ fn main() -> ! {
     )
     .unwrap();
     // Create DMA buffers for double buffering
-    let (_, _, _, tx_descriptors) = esp_hal::dma_circular_buffers!(0, BUFFER_SIZE * 8);
+    let (_, _, _, tx_descriptors) = esp_hal::dma_circular_buffers!(0, TOTAL_DMA_BYTES);
     let mut i2s_tx = i2s
         .i2s_tx
         .with_bclk(peripherals.GPIO6)
@@ -62,9 +63,10 @@ fn main() -> ! {
 
     let mut synth = KeyboardSynth::new(key_pins, FS);
 
-    // Double buffers for non-blocking audio
-    let data = [0i16; BUFFER_SIZE];
+    // Zero-initialize the buffer slice that will be used by DMA.
+    let data = [0i16; TOTAL_I16_SAMPLES];
     let mut transfer = i2s_tx.write_dma_circular(&data).unwrap();
+
     loop {
         if transfer.available().is_ok_and(|x| x > 0 && (x % 4) == 0) {
             transfer
@@ -86,3 +88,4 @@ fn main() -> ! {
         }
     }
 }
+
