@@ -1,10 +1,17 @@
 cargo-features = ["profile-rustflags"]
 [package]
-name = "esp32c6_example"
+authors = ["Lucien Müller <lcnmll@gmail.com>", "David Lawrence <dlaw@dlaw.me>"]
+name = "esp32c6_synth"
 version = "0.3.0"
-authors = ["David Lawrence <dlaw@dlaw.me>"]
 edition = "2024"
 license = "MIT"
+
+[[bin]]
+name = "esp32c6_synth"
+path = "src/main.rs"
+test = false
+doctest = false
+bench = false
 
 [profile.release]
 debug = true

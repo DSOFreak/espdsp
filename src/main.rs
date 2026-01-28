@@ -16,7 +16,7 @@ use keyboard::KeyboardSynth;
 const FS: u32 = 44_100;
 
 // Total circular DMA buffer size
-const DMA_BUFFER_SIZE: usize = 4096;
+const DMA_BUFFER_SIZE: usize = FS as usize * 8 / 200;
 
 #[esp_hal::main]
 fn main() -> ! {
@@ -53,6 +53,12 @@ fn main() -> ! {
     // XSMT pin for PCM5102 - set high to unmute
     let _xsmt = Output::new(peripherals.GPIO5, Level::High, OutputConfig::default());
 
+    // LED for underflow indicator (starts OFF)
+    let mut underflow_led = Output::new(peripherals.GPIO8, Level::Low, OutputConfig::default());
+
+    // Timing pin for oscilloscope measurement of push_with callback duration
+    let mut timing_pin = Output::new(peripherals.GPIO9, Level::Low, OutputConfig::default());
+
     let key_pins: Vec<AnyPin> = vec![
         peripherals.GPIO18.degrade(),
         peripherals.GPIO19.degrade(),
@@ -80,11 +86,17 @@ fn main() -> ! {
 
     // Track samples for periodic input polling
     let mut samples_since_poll: usize = 0;
-    const SAMPLES_PER_POLL: usize = 64;
+    const POLL_HZ: usize = 50;
+    const SAMPLES_PER_POLL: usize = FS as usize / POLL_HZ;
 
     loop {
         // Use push_with to write directly into the DMA buffer as space becomes available
-        let _ = transfer.push_with(|buf| {
+        let result = transfer.push_with(|buf| {
+            // Start timing pulse
+            if (!buf.is_empty()) {
+                timing_pin.set_high();
+            }
+
             let mut bytes_written = 0;
 
             for chunk in buf.chunks_exact_mut(4) {
@@ -95,6 +107,7 @@ fn main() -> ! {
                 }
 
                 let val = synth.get_sample();
+
                 let sample = (val * 15000.0) as i16;
                 let bytes = sample.to_le_bytes();
                 chunk[0] = bytes[0];
@@ -106,7 +119,15 @@ fn main() -> ! {
                 samples_since_poll += 1;
             }
 
+            // End timing pulse
+            timing_pin.set_low();
+
             bytes_written
         });
+
+        if result.is_err() {
+            // Toggle LED to indicate underflow - non-blocking
+            underflow_led.toggle();
+        }
     }
 }

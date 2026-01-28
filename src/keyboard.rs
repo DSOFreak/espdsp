@@ -1,7 +1,6 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use esp_hal::gpio::{AnyPin, Input, InputConfig, Pull};
-use esp_println::println;
 use fundsp::prelude::*;
 
 const KEY_PITCHES: [f32; 5] = [
@@ -13,8 +12,8 @@ const KEY_PITCHES: [f32; 5] = [
 ];
 
 // Envelope times in seconds
-const ATTACK_TIME_SECS: f32 = 0.01; // 10ms attack
-const RELEASE_TIME_SECS: f32 = 0.3; // 300ms release
+const ATTACK_TIME_SECS: f32 = 0.0; // 10ms attack
+const RELEASE_TIME_SECS: f32 = 0.0; // 300ms release
 
 /// Pre-allocated voice with sine oscillator and envelope
 struct Voice {
@@ -32,7 +31,7 @@ struct Voice {
 
 impl Voice {
     fn new(frequency: f32, sample_rate: f64) -> Self {
-        let mut unit = Box::new(saw_hz(frequency));
+        let mut unit = Box::new(sine_hz::<f32>(frequency));
         unit.set_sample_rate(sample_rate);
         unit.allocate();
 
@@ -61,7 +60,7 @@ impl Voice {
 
         if self.envelope > 0.0 {
             let sample = self.unit.get_mono();
-            (sample as f32) * self.envelope * 0.3
+            sample * self.envelope * 0.3
         } else {
             // Skip oscillator when silent
             0.0
@@ -95,7 +94,7 @@ impl<'a> KeyboardSynth<'a> {
 
     /// Poll inputs and update gate states - call once per block
     pub fn poll_inputs(&mut self) {
-        for (i, (input, voice)) in self.inputs.iter().zip(self.voices.iter_mut()).enumerate() {
+        for (input, voice) in self.inputs.iter().zip(self.voices.iter_mut()) {
             let pressed = input.is_low();
             if pressed != voice.gate {
                 if pressed {

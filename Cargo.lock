@@ -744,7 +744,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "esp32c6_example"
+name = "esp32c6_synth"
 version = "0.3.0"
 dependencies = [
  "esp-alloc",
